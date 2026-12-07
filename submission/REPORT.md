@@ -63,23 +63,54 @@ VectorChord so với HNSW: build 8,1 s so với 44,6 s, nhanh khoảng 5,5 lần
 
 ## Phần C: lọc theo chi nhánh và RLS
 
-Bảng Phần C (`results/branch.csv`):
+Bảng Phần C (`results/branch.csv`; 180 000 dòng, 300 truy vấn, k=10, `ef_search`=40, 1 client):
 
 | chi nhánh (tỉ lệ) | chế độ | fill | recall | p99 (ms) | `foreign_rows` | `plan` |
 |---|---|---:|---:|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| 1 (9.78%) | `post-filter` | 0.39 | 0.3820 | 0.55 | 0 | HNSW index scan |
+| 1 (9.78%) | `iterative-strict` | 1.00 | 0.9337 | 0.79 | 0 | HNSW index scan |
+| 1 (9.78%) | `iterative-relaxed` | 1.00 | 0.9377 | 1.43 | 0 | HNSW index scan |
+| 1 (9.78%) | `exact-btree` | 1.00 | 1.0000 | 9.58 | 0 | btree bitmap + sort |
+| 1 (9.78%) | `rls` | 0.39 | 0.3820 | 2.01 | 0 | HNSW index scan |
+| 1 (9.78%) | `rls-iterative` | 1.00 | 0.9337 | 1.74 | 0 | HNSW index scan |
+| 1 (9.78%) | `qdrant` | 1.00 | 1.0000 | 1.06 | 0 | qdrant filtered HNSW |
+| 18 (1.04%) | `post-filter` | 0.05 | 0.0457 | 0.47 | 0 | HNSW index scan |
+| 18 (1.04%) | `iterative-strict` | 1.00 | 0.9153 | 4.73 | 0 | HNSW index scan |
+| 18 (1.04%) | `iterative-relaxed` | 1.00 | 0.9487 | 3.06 | 0 | HNSW index scan |
+| 18 (1.04%) | `exact-btree` | 1.00 | 1.0000 | 0.82 | 0 | btree bitmap + sort |
+| 18 (1.04%) | `rls` | 0.05 | 0.0457 | 1.48 | 0 | HNSW index scan |
+| 18 (1.04%) | `rls-iterative` | 1.00 | 0.9153 | 5.49 | 0 | HNSW index scan |
+| 18 (1.04%) | `qdrant` | 1.00 | 1.0000 | 1.22 | 0 | qdrant payload-index scan (exact) |
+| 95 (0.2%) | `post-filter` | 1.00 | 1.0000 | 0.42 | 0 | btree bitmap + sort |
+| 95 (0.2%) | `iterative-strict` | 1.00 | 1.0000 | 0.58 | 0 | btree bitmap + sort |
+| 95 (0.2%) | `iterative-relaxed` | 1.00 | 1.0000 | 0.44 | 0 | btree bitmap + sort |
+| 95 (0.2%) | `exact-btree` | 1.00 | 1.0000 | 0.44 | 0 | btree bitmap + sort |
+| 95 (0.2%) | `rls` | 1.00 | 1.0000 | 1.96 | 0 | btree bitmap + sort |
+| 95 (0.2%) | `rls-iterative` | 1.00 | 1.0000 | 1.34 | 0 | btree bitmap + sort |
+| 95 (0.2%) | `qdrant` | 1.00 | 1.0000 | 1.42 | 0 | qdrant payload-index scan (exact) |
 
-- **C1.** Fill kỳ vọng tính tay (`ef_search` × tỉ lệ chi nhánh) so với số đo, và vì sao kiểm thử "0 dòng lạ" chưa đủ: _(điền)_
-- **C2.** Đường planner chọn ở chi nhánh nhỏ nhất, chi phí exact-btree ở chi nhánh 10%, luật chọn đường theo kích thước chi nhánh: _(điền)_
-- **C3.** `iterative-strict` so với `iterative-relaxed`, và vì sao phải sắp xếp lại bên ngoài: _(điền)_
-- **C4.** Kết quả `leak` (`results/leak-*.json`):
+- **C1.** Fill kỳ vọng = `ef_search` × tỉ lệ chi nhánh / k, vì HNSW chỉ gom 40 ứng viên của *toàn bảng* rồi mới lọc. Chi nhánh 1 (9,78%): 40 × 0,0978 = 3,9 dòng, fill kỳ vọng 0,39; đo `post-filter` và `rls` đều 0,39. Chi nhánh 18 (1,04%): 40 × 0,0104 = 0,41 dòng, fill kỳ vọng 0,04; đo 0,05 (gần khớp, lệch do mẫu 300 truy vấn). Chi nhánh 95 (0,2%): kỳ vọng 0,008, nhưng đo 1,00 vì planner đã chuyển sang `btree bitmap + sort` (xem C2), không còn đi qua HNSW. Giao dịch viên ở chi nhánh 1% sẽ thấy gần như màn hình trống: trung bình chưa tới 1 giao dịch tương tự thay vì 10, không có lỗi nào. Kiểm thử chỉ đếm "không có dòng của chi nhánh khác" vẫn báo đạt khi hệ thống hỏng, vì kết quả rỗng thì tất nhiên 0 dòng lạ. Bảng có minh chứng: `post-filter` ở chi nhánh 18 có `foreign_rows` = 0 nhưng fill chỉ 0,05 và recall 0,0457, và thử nghiệm "quên đặt chi nhánh" trong `leak` cũng cho 0 dòng lạ vì trả về 0 dòng. Kiểm thử phải khẳng định thêm số dòng thấy được bằng kỳ vọng (fill, recall).
+- **C2.** Ở chi nhánh nhỏ nhất (95, 0,2%) planner chọn `btree bitmap + sort`: dùng index btree `branch_id` lấy toàn bộ ~358 dòng rồi sắp xếp theo khoảng cách, tức tính exact, nên recall = 1,0 và fill = 1,0 ở mọi chế độ (kể cả `post-filter`). Ở chi nhánh 18 (1%) planner vẫn chọn HNSW nên `post-filter` hỏng (recall 0,0457), phải dùng `iterative-*` (0,92–0,95) hoặc `exact-btree`. Chi phí exact-btree ở chi nhánh 10%: p99 9,58 ms (p50 3,10 ms) so với 0,79 ms của `iterative-strict` (cao hơn khoảng 12 lần), vẫn trong 25 ms nhưng ăn gần 40% ngân sách; ở chi nhánh 1% chỉ 0,82 ms. Luật đề xuất theo số dòng của chi nhánh: nhỏ (cỡ dưới vài nghìn dòng, ở đây ≤ ~1 900 dòng đã chỉ tốn < 1 ms) thì dùng `exact-btree`, vừa chính xác vừa rẻ; lớn (cỡ chục nghìn dòng trở lên) thì dùng `iterative-*` kèm RLS, vì exact đắt tuyến tính theo kích thước chi nhánh. Ngưỡng cụ thể phụ thuộc phần cứng và chỉ có hai điểm đo ở khoảng giữa (1 864 dòng và 17 605 dòng), nên cần đo thêm trước khi chốt.
+- **C3.** `iterative-strict` và `iterative-relaxed` cùng đạt fill 1,00. Recall: strict 0,9337 / 0,9153, relaxed 0,9377 / 0,9487 (chi nhánh 1 / 18). Strict giữ đúng thứ tự khoảng cách của các dòng trả về; relaxed bỏ ràng buộc thứ tự để quét tiếp được nhiều ứng viên hơn, đổi lại dòng ra có thể lệch thứ tự nên phải sắp xếp lại bên ngoài (CTE `MATERIALIZED` rồi `ORDER BY`). Nếu quên sắp xếp lại, `LIMIT k` có thể cắt theo thứ tự sai, dòng gần nhất bị xếp sau và có thể bị loại, và điểm gian lận tính theo hàng xóm sẽ lệch mà không báo lỗi. Về p99: relaxed 1,43 ms so với 0,79 ms ở chi nhánh 1 nhưng 3,06 so với 4,73 ms ở chi nhánh 18; chênh lệch dưới 2 lần ở cả hai nên theo lưu ý của lab tôi không kết luận bên nào nhanh hơn. Recall chênh nhau nhiều nhất ở chi nhánh 18 (0,9487 so với 0,9153), cũng chỉ từ một lần chạy.
+- **C4.** Kết quả `leak` (`results/leak-20261207-161819.json`), cả 8 phép thử đều ra đúng kỳ vọng của lab:
 
 | phép thử | số dòng thấy | dòng chi nhánh khác | ý nghĩa |
 |---|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `analyst` + `SET LOCAL branch` | 1 864 | 0 | đường an toàn |
+| `analyst`, quên đặt chi nhánh | 0 | 0 | fail-closed: không có ngữ cảnh thì 0 dòng |
+| pool: request sau, quên đặt (session) | 17 605 | 17 605 | rò chéo chi nhánh: ngữ cảnh của request trước còn trên connection |
+| view của superuser (`security_invoker=false`) | 180 000 | 178 136 | view chạy bằng quyền owner nên bỏ qua RLS |
+| view `security_invoker=true` | 1 864 | 0 | sửa: view chạy bằng quyền người gọi |
+| hàm `SECURITY DEFINER` (top-k) | 10 | 8 | hàm chạy bằng quyền owner nên top-k của toàn ngân hàng |
+| hàm `SECURITY INVOKER` (top-k) | 2 | 0 | sửa: mặc định INVOKER |
+| role `BYPASSRLS` (`etl_job`) | 180 000 | 178 136 | đúng thiết kế cho ETL, nhưng phải nằm trong danh sách audit |
 
-  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở docs/GUIDE.md mục 2.4: _(điền)_
-- **C5.** Cơ chế bắt buộc filter `branch_id` cho Qdrant và cái giá của nó: _(điền)_
+  Cách sửa và kiểm thử CI cho bốn đường lách (GUIDE mục 2.4):
+  1. *Connection pool.* Sửa: chỉ dùng `SET LOCAL` / `set_config(..., true)` trong transaction (như chế độ `rls`), và `RESET`/`DISCARD ALL` khi trả connection về pool. CI: lấy một connection, chạy request với chi nhánh A, trả về pool, mượn lại và chạy request *không* đặt chi nhánh; khẳng định kết quả là 0 dòng.
+  2. *View thường.* Sửa: tạo view với `security_invoker=true` (hoặc owner không phải superuser/BYPASSRLS). CI: kết nối bằng role `analyst`, đặt chi nhánh A, truy vấn mọi view trong schema; khẳng định số dòng chi nhánh khác bằng 0 và quét `pg_class.reloptions` để thấy mọi view đều có `security_invoker=true`.
+  3. *Hàm `SECURITY DEFINER`.* Sửa: dùng `SECURITY INVOKER` (mặc định); nếu bắt buộc DEFINER thì lọc theo `current_setting` trong thân hàm. CI: truy vấn `pg_proc` với `prosecdef = true` và fail nếu có hàm không nằm trong danh sách ngoại lệ đã duyệt; gọi từng hàm top-k bằng `analyst` và khẳng định mọi dòng thuộc chi nhánh đã đặt.
+  4. *Role `BYPASSRLS`.* Sửa: giữ danh sách role được phép, không cấp cho role ứng dụng, audit định kỳ. CI: truy vấn `pg_roles` với `rolbypassrls` hoặc `rolsuper`; khẳng định tập này đúng bằng danh sách audit và role ứng dụng (`analyst`) không nằm trong đó.
+- **C5.** Với dòng `qdrant`: ở chi nhánh 18 (1 864 điểm) và 95 (358 điểm) Qdrant quét payload index và tính exact, vì số điểm khớp bé hơn `full_scan_threshold` (~2 560 vector, `QD_FULL_SCAN_KB = 100` KB trong `vlab/txstore.py`); ở chi nhánh 1 (17 605 điểm) Qdrant đi qua HNSW có nhận biết filter (filtered HNSW), là xấp xỉ, nhưng recall đo vẫn 1,0 nhờ payload index tạo liên kết lọc trong đồ thị. Đây cùng ý với luật C2: chi nhánh nhỏ thì quét exact, lớn thì đi qua đồ thị; khác ở chỗ Qdrant tự chọn theo kích thước, còn ở Postgres phải tự viết luật (planner chỉ tự chuyển đúng ở chi nhánh 0,2%). Qdrant không có RLS nên phải ép filter ở tầng ứng dụng. Đề xuất: một lớp dịch vụ/API gateway là đường duy nhất tới Qdrant, lấy `branch_id` từ claim trong JWT đã xác thực và luôn chèn vào filter (client không được tự đặt). Cái giá: lớp này là điểm duy nhất bảo vệ, một lỗi code là rò toàn bộ mà DB không còn chặn; mọi truy cập phải đi qua nó, kể cả công cụ nội bộ. Phương án thay thế là collection riêng mỗi chi nhánh: cách ly cứng hơn nhưng tốn bộ nhớ và vận hành theo số chi nhánh, và truy vấn xuyên chi nhánh (ví dụ phát hiện gian lận toàn ngân hàng) phải fan-out.
 
 ## Phần D: cuộc đua giờ cao điểm
 
