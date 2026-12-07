@@ -114,16 +114,16 @@ Bảng Phần C (`results/branch.csv`; 180 000 dòng, 300 truy vấn, k=10, `ef_
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: _(điền)_
+Dòng leaderboard tốt nhất (`results/leaderboard.csv`): `2A202603612`, `qd-int8`, `ef=64` (build mặc định, `opt=""`), **6 348 QPS**, p99 6,42 ms, recall 0,9461, ghost 0, `slo_met=True`. Tệp tương ứng: `results/race-2A202603612-qd-int8-20261207-162230.json`. Chỉ dùng 1 trong 3 lượt `race`; `results/churn-qd-int8-20261207-162102.json` là lượt dượt.
 
-`insert_lag_p99_s`: _(điền)_ · `erasure_lag_p99_s`: _(điền)_ · `write_ratio`: _(điền)_
+`insert_lag_p99_s`: 0,101 s (giới hạn 2 s) · `erasure_lag_p99_s`: 0,092 s · `write_ratio`: 0,996 (2 995/3 000 insert, 239/240 khách bị xoá, 656 dòng)
 
 Năm câu giải thích, mỗi câu dẫn số đo Phần A–C:
-1. _(điền)_
-2. _(điền)_
-3. _(điền)_
-4. _(điền)_
-5. _(điền)_
+1. **Chọn `qd-int8` `ef=64`, không chọn điểm sát ngưỡng.** Ở `results/sweep.csv`, `ef=32` đã đạt recall 0,9022 nhưng chỉ cách ngưỡng 0,90 một chút; `ef=64` cho recall 0,9469 (B1) và lượt đua cho 0,9461, dư khoảng 0,046. Lab cảnh báo cấu hình sát ngưỡng có thể trượt khi chạy lại trên máy khác.
+2. **Vị trí so với đầu gối (A3).** Trên `pg-hnsw`, đầu gối ở conc ≈ 8–16 và p99 đã 14,18 ms ở conc=16 (`results/ramp.csv`). Với Qdrant, sweep ở 8 client chỉ dùng 2,25 lõi và p99 1,79 ms; khi đua ở 16 client, p99 là 6,42 ms (`server_cores` 3,23), còn dư khoảng 4 lần so với giới hạn 25 ms, tức vẫn trước đầu gối. Tôi chưa chạy `ramp` riêng cho `qd-int8`, nên "trước đầu gối" dựa trên biên p99 chứ chưa tự đo đường cong.
+3. **So với các cấu hình Postgres ở cùng mức recall (B1).** Ở recall 0,90–0,95 (8 client), `qd-int8` đạt 7 814 QPS ở `ef=64` (recall 0,9469), `pg-hnsw` 3 484 QPS ở recall 0,9538, `pg-vchordrq` 2 340 QPS ở recall 0,9556. Đây là so sánh trong sweep; tôi **không** đua `pg-hnsw` hay `pg-vchordrq` nên chưa có số so sánh dưới tải ghi và xoá.
+4. **Độ tươi và xoá (D).** Insert lag p99 0,101 s so với giới hạn 2 s, erasure lag p99 0,092 s, ghost hit 0, ghi kịp 99,6%, nên cả luật độ tươi lẫn quyền xoá đều có dư địa. Cần lưu ý: sau lượt đua `indexed` là 97 083 trên 97 339 dòng sống, tức vài trăm dòng mới chưa vào đồ thị HNSW ngay; đĩa tăng từ 418 lên 768 MB, rồi được dọn sau lượt race.
+5. **Phần C và giới hạn.** Qdrant lọc chi nhánh đúng ở cả ba chi nhánh (recall 1,0, p99 ≤ 1,42 ms trong `results/branch.csv`), nhưng Qdrant không có RLS, nên cấu hình này chỉ an toàn khi có lớp gateway ép `branch_id` (C5); lượt đua không đo rò chi nhánh. Giới hạn: một lượt race, QPS trên máy khác dao động (B2: lệch tới khoảng 13% giữa các lần chạy), nhưng các biên của recall (+0,046) và p99 (4 lần) đủ lớn cho mức dao động đó.
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
